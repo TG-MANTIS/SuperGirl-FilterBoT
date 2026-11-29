@@ -1,5 +1,5 @@
 class script(object):
-    START_TXT = """<b><u>➲ Hello {},</u></b>
+    START_TXT = """<b><u>➲ HELLO {},</u></b>
     
 <b>◍ My name is⚡<a href=https://t.me/{}>{}</a>⚡</b>\n<b>◍ I can provide movies,</b>\n<b>◍ Just add me to group and make me admin..!</b>\n<b>───────────────────</b>\n<b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
@@ -14,7 +14,7 @@ class script(object):
 <b>──────────────────</b>
 <b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
-    STATUS_TXT = """<b><u>✦ GLOBAL STATUS BOARD ✦</u></b>
+    STATUS_TXT = """<b><u>➲ STATUS:</u></b>
 
 <b>𒆜 𝗗𝗕 ①</b>
    ╭ ▸ Total Files: <code>{db1_count}</code>
@@ -44,7 +44,7 @@ Name - {}
 """
 
     # Updated Custom File Caption with Quality, Duration, Language, Subtitles, and IMDb Genres
-    FILE_CAPTION = """<b><u>➲ Hello {user_mention}</u></b>
+    FILE_CAPTION = """<b><u>➲ HELLO {user_mention}</u></b>
 
 <b>📚 <code>{file_name}</code></b>
 
