@@ -62,7 +62,7 @@ DATABASE_URI = environ.get('DATABASE_URI', "")
 DATABASE_URI_2 = environ.get('DATABASE_URI_2', "")
 DATABASE_URI_3 = environ.get('DATABASE_URI_3', "")
 DATABASE_NAME = environ.get('DATABASE_NAME', "")
-COLLECTION_NAME = environ.get('COLLECTION_NAME', 'SuperGirl_Bot')
+COLLECTION_NAME = environ.get('COLLECTION_NAME', 'Anitta_filter_fileZ')
 
 # --------------------------------------------------------------------------- #
 #  Paid Database Pool (For Customers / Dedicated Clone & File Share Bots)      #
