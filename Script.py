@@ -16,20 +16,20 @@ class script(object):
     
     STATUS_TXT = """<b>📊 𝙂𝙇O𝘽𝘼𝙇 𝙎𝙏𝘼𝙏𝙐𝙎 𝘽𝙊𝘼𝙍𝘿 📊</b>
 
-<b>📂 Database 1:</b>
-   • Total Files: <code>{db1_count}</code>
-   • Used Storage: <code>{db1_size}</code>
+<b>𒆜 𝗗𝗕 ①</b>
+   ╭ ▸ Total Files: <code>{db1_count}</code>
+   ╰ ▸ Used Storage: <code>{db1_size}</code>
 
-<b>📂 Database 2:</b>
-   • Total Files: <code>{db2_count}</code>
-   • Used Storage: <code>{db2_size}</code>
+<b>𒆜 𝗗𝗕 ②</b>
+   ╭ ▸ Total Files: <code>{db2_count}</code>
+   ╰ ▸ Used Storage: <code>{db2_size}</code>
 
-<b>📂 Database 3:</b>
-   • Total Files: <code>{db3_count}</code>
-   • Used Storage: <code>{db3_size}</code>
-
-<b>👥 Total Members:</b> <code>{users}</code>
-<b>💬 Total Chats:</b> <code>{chats}</code>"""
+<b>𒆜 𝗗𝗕 ③</b>
+   ╭ ▸ Total Files: <code>{db3_count}</code>
+   ╰ ▸ Used Storage: <code>{db3_size}</code>
+   
+   ╭ ▸ <b>👥 Total Members:</b> <code>{users}</code>
+   ╰ ▸ <b>💬 Total Chats:</b> <code>{chats}</code>"""
     
     LOG_TEXT_G = """#NewGroup
 Group = {}(<code>{}</code>)
