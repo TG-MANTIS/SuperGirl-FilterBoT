@@ -15,11 +15,7 @@ from pyrogram.errors.exceptions.bad_request_400 import MediaEmpty, PhotoInvalidD
 from Script import script
 import pyrogram
 from database.connections_mdb import active_connection, all_connections, delete_connection, if_active, make_active, make_inactive
-from info import (
-    ADMINS, AUTH_CHANNEL, AUTH_USERS, CUSTOM_FILE_CAPTION, AUTH_GROUPS,
-    P_TTI_SHOW_OFF, IMDB, SINGLE_BUTTON, SPELL_CHECK_REPLY, IMDB_TEMPLATE,
-    LOG_CHANNEL, PICS, NOR_IMG, FILMS_LINK, SUPPORT_CHAT, SUPPORT_CHAT_ID
-)
+from info import ADMINS, AUTH_CHANNEL, AUTH_USERS, CUSTOM_FILE_CAPTION, AUTH_GROUPS, P_TTI_SHOW_OFF, IMDB, SINGLE_BUTTON, SPELL_CHECK_REPLY, IMDB_TEMPLATE, LOG_CHANNEL, PICS, NOR_IMG, FILMS_LINK
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery, InputMediaPhoto
 from pyrogram import Client, filters, enums
 from pyrogram.errors import FloodWait, UserIsBlocked, MessageNotModified, PeerIdInvalid
@@ -74,11 +70,6 @@ async def give_filter_handler(client: Client, message):
     if message.text.startswith("/") or message.text.startswith("#"):
         return
     try:
-        # In the designated support group, bypass manual/file filters and send support info reply
-        if SUPPORT_CHAT_ID and message.chat.id == SUPPORT_CHAT_ID:
-            await auto_filter(client, message)
-            return
-
         is_manual = await manual_filters(client, message)
         if is_manual is False:
             await auto_filter(client, message)
@@ -1120,31 +1111,6 @@ async def auto_filter(client: Client, msg, spoll=False):
                     return await advantage_spell_chok(msg)
             else:
                 return
-
-        # Dedicated Support Group response (like the screenshot)
-        if SUPPORT_CHAT_ID and chat_id == SUPPORT_CHAT_ID:
-            user_mention = message.from_user.mention if message.from_user else "Friend"
-            bot_username = await _get_bot_username(client)
-            support_handle = str(SUPPORT_CHAT or "").strip()
-            if support_handle.startswith("https://t.me/"):
-                support_display = "@" + support_handle.split("https://t.me/")[-1].lstrip("+")
-            elif support_handle and not support_handle.startswith("@"):
-                support_display = f"@{support_handle}"
-            else:
-                support_display = support_handle or f"@{bot_username}"
-
-            support_text = (
-                f"<b>Hey {user_mention}, {total_results} Results are Found In my Database For Your Query <code>{search}</code>. "
-                f"Kindly Ues Inline Search Or Make a Group And Add me as Admin to Get movie File. "
-                f"This Is A Support Group So That you can't Get Files From Here...</b>\n\n"
-                f"<b>For Movies, JOIN {support_display}</b>"
-            )
-            await message.reply_text(
-                text=support_text,
-                parse_mode=enums.ParseMode.HTML,
-                disable_web_page_preview=True
-            )
-            return
     else:
         chat_id = msg.message.chat.id
         settings = await get_settings(chat_id) if msg.message.chat.type != enums.ChatType.PRIVATE else (
