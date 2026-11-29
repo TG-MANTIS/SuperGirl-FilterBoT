@@ -30,7 +30,7 @@ class script(object):
    
    ╭ ▸ <b>👥 Total Members:</b> <code>{users}</code>
    ╰ ▸ <b>💬 Total Chats:</b> <code>{chats}</code>
-   <b>──────────────────</b>
+   <b>─────────────────────</b>
    <b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
     LOG_TEXT_G = """#NewGroup
@@ -44,11 +44,10 @@ Name - {}
 """
 
     # Updated Custom File Caption with Quality, Duration, Language, Subtitles, and IMDb Genres
-    FILE_CAPTION = """<b>➲ Hello {user_mention}</b>
+    FILE_CAPTION = """<b><u>➲ Hello {user_mention}</u></b>
 
 <b>📚 <code>{file_name}</code></b>
 
-<b>☟ ʝσιи • ѕнαʀє • ѕυρρσʀт ☟</b>
 <b>╭────── • ◆ • ──────╮</b>
 <b>▢ Join : <a href=https://t.me/CFOTTUPDATE>OTT Updates</b></a>
 <b>▢ Movie : <a href=https://t.me/Mallu_Movie_Hub_Group>Group Here</b></a>
