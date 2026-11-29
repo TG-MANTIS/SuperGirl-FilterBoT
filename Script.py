@@ -1,9 +1,9 @@
 class script(object):
-    START_TXT = """<b>➲ Hello {},</b>
+    START_TXT = """<b><u>➲ Hello {},</u></b>
     
 <b>◍ My name is⚡<a href=https://t.me/{}>{}</a>⚡</b>\n<b>◍ I can provide movies,</b>\n<b>◍ Just add me to group and make me admin..!</b>\n<b>───────────────────</b>\n<b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
-    ABOUT_TXT = """<b>➲ About Me</b>
+    ABOUT_TXT = """<b><u>➲ ABOUT:</u></b>
     
 <b>○ My Name : {}</b>
 <b>○ Creator : Mantis</b>
@@ -14,7 +14,7 @@ class script(object):
 <b>──────────────────</b>
 <b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
-    STATUS_TXT = """<b>✦ GLOBAL STATUS BOARD ✦</b>
+    STATUS_TXT = """<b><u>✦ GLOBAL STATUS BOARD ✦</u></b>
 
 <b>𒆜 𝗗𝗕 ①</b>
    ╭ ▸ Total Files: <code>{db1_count}</code>
@@ -29,7 +29,9 @@ class script(object):
    ╰ ▸ Used Storage: <code>{db3_size}</code>
    
    ╭ ▸ <b>👥 Total Members:</b> <code>{users}</code>
-   ╰ ▸ <b>💬 Total Chats:</b> <code>{chats}</code>"""
+   ╰ ▸ <b>💬 Total Chats:</b> <code>{chats}</code>
+   <b>──────────────────</b>
+   <b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
     LOG_TEXT_G = """#NewGroup
 Group = {}(<code>{}</code>)
