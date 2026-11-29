@@ -108,7 +108,7 @@ async def next_page_handler(client: Client, query: CallbackQuery):
         
     search_query = BUTTONS.get(key)
     if not search_query:
-        return await query.answer("⚠️ Session expired! Please submit your search request again.", show_alert=True)
+        return await query.answer("⊘ Session expired! Please submit your search request again.", show_alert=True)
 
     files, n_offset, total = await get_search_results(search_query, offset=offset, filter=True)
     try:
