@@ -1,7 +1,7 @@
 class script(object):
     START_TXT = """<b><u>➲ HELLO {},</u></b>
     
-<b>◍ My name is⚡<a href=https://t.me/{}>{}</a>⚡</b>\n<b>◍ I can provide movies,</b>\n<b>◍ Just add me to group and make me admin..!</b>\n<b>───────────────────</b>\n<b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
+<b>◍ My name is<a href=https://t.me/{}>{}</a></b>\n<b>◍ I can provide movies,</b>\n<b>◍ Just add me to group and make me admin..!</b>\n<b>───────────────────</b>\n<b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
     ABOUT_TXT = """<b><u>➲ ABOUT:</u></b>
     
