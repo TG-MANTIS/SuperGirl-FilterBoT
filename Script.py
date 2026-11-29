@@ -6,7 +6,7 @@ class script(object):
     ABOUT_TXT = """<b><u>➲ ABOUT:</u></b>
     
 <b>○ My Name : {}</b>
-<b>○ Creator : Mantis</b>
+<b>○ Creator : <a href=https://t.me/CFOTTUPDATE>Cinemaflix</b></a>
 <b>○ Language : <a href=https://www.python.org>Python</b></a>
 <b>○ Library : <a href=https://pyrogram.org>Program</b></a>
 <b>○ Server : <a href=https://t.me/Mallu_Movie_Hub_Group>Anywhere</b></a> 
