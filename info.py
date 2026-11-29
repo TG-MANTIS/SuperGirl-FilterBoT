@@ -90,7 +90,7 @@ LOG_CHANNEL = int(environ.get('LOG_CHANNEL', 0))
 SUPPORT_CHAT = environ.get('SUPPORT_CHAT', 'cinema_filx_updates')
 
 # Support Group ID (Example: -1001234567890). Leave 0 if not using a dedicated support group.
-support_chat_id = environ.get('SUPPORT_CHAT_ID', '0')
+support_chat_id = environ.get('SUPPORT_CHAT_ID', '-1001820420731')
 SUPPORT_CHAT_ID = int(support_chat_id) if support_chat_id and id_pattern.search(support_chat_id) else 0
 
 OMDB_API_KEY = environ.get('OMDB_API_KEY', "")
