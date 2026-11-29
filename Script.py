@@ -14,7 +14,7 @@ class script(object):
 <b>──────────────────</b>
 <b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
-    STATUS_TXT = """<b>📊 𝙂𝙇O𝘽𝘼𝙇 𝙎𝙏𝘼𝙏𝙐𝙎 𝘽𝙊𝘼𝙍𝘿 📊</b>
+    STATUS_TXT = """<b>✦ GLOBAL STATUS BOARD ✦</b>
 
 <b>𒆜 𝗗𝗕 ①</b>
    ╭ ▸ Total Files: <code>{db1_count}</code>
