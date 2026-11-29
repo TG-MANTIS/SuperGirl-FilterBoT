@@ -89,6 +89,10 @@ FILMS_LINK = environ.get('FILMS_LINK', 'https://t.me/cinema_filx_updates')
 LOG_CHANNEL = int(environ.get('LOG_CHANNEL', 0))
 SUPPORT_CHAT = environ.get('SUPPORT_CHAT', 'cinema_filx_updates')
 
+# Support Group ID (Example: -1001234567890). Leave 0 if not using a dedicated support group.
+support_chat_id = environ.get('SUPPORT_CHAT_ID', '0')
+SUPPORT_CHAT_ID = int(support_chat_id) if support_chat_id and id_pattern.search(support_chat_id) else 0
+
 OMDB_API_KEY = environ.get('OMDB_API_KEY', "")
 
 P_TTI_SHOW_OFF = is_enabled(environ.get('P_TTI_SHOW_OFF', False), False)
@@ -97,7 +101,7 @@ SINGLE_BUTTON = is_enabled(environ.get('SINGLE_BUTTON', False), False)
 CUSTOM_FILE_CAPTION = environ.get("CUSTOM_FILE_CAPTION", f"{script.FILE_CAPTION}")
 BATCH_FILE_CAPTION = environ.get("BATCH_FILE_CAPTION", CUSTOM_FILE_CAPTION)
 
-IMDB_TEMPLATE = environ.get("IMDB_TEMPLATE", "<b><i>️🧿 𝘔𝘰𝘷𝘪𝘦 𝘕𝘢𝘮𝘦 : {search}\n\n🛡𝘙𝘦𝘲𝘶𝘦𝘴𝘵𝘦𝘥 𝘉𝘺 : {message.from_user.mention}\n🧩𝘎𝘳𝘰𝘶𝘱 : {message.chat.title}</i></b>")
+IMDB_TEMPLATE = environ.get("IMDB_TEMPLATE", "<b><i>️🧿 𝘔𝘰𝘷𝘪𝘦 𝘕𝘢𝘮𝘦 : {search}\n\n🛡𝘙𝘦𝘲𝘶𝘦𝘴𝘵𝘦𝘥 𝘉𝘺 : {message.from_user.mention}\n🧩𝘎𝘳𝘰𝘶𝘱 : {message.chat.title}</i></b>")
 LONG_IMDB_DESCRIPTION = is_enabled(environ.get("LONG_IMDB_DESCRIPTION", False), False)
 SPELL_CHECK_REPLY = is_enabled(environ.get("SPELL_CHECK_REPLY", True), True)
 MAX_LIST_ELM = environ.get("MAX_LIST_ELM", None)
