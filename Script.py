@@ -30,7 +30,7 @@ class script(object):
    
    ╭ ▸ <b>👥 Total Members:</b> <code>{users}</code>
    ╰ ▸ <b>💬 Total Chats:</b> <code>{chats}</code>
-   <b>─────────────────────</b>
+   <b>────────────────────</b>
    <b><a href=https://t.me/cinema_flix_updates>🎭Cɪɴᴇᴍᴀ Fʟɪx™ ~ [Uᴩᴅᴀᴛᴇꜱ]</b></a>"""
     
     LOG_TEXT_G = """#NewGroup
