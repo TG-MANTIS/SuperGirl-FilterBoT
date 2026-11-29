@@ -38,7 +38,7 @@ BOT_TOKEN = environ['BOT_TOKEN']
 CACHE_TIME = int(environ.get('CACHE_TIME', 300))
 USE_CAPTION_FILTER = is_enabled(environ.get('USE_CAPTION_FILTER', False), False)
 PICS = (environ.get('PICS', 'https://envs.sh/te8.jpg https://envs.sh/te7.jpg')).split()
-FORCE_IMG = environ.get('FORCE_IMG', "https://graph.org/file/090c72c70b4e6fad0c0d9-706d8c57d58324bd6b.jpg")
+FORCE_IMG = environ.get('FORCE_IMG', "https://graph.org/file/9bc042350be3da131f0c7-db6c29eee1fadeb560.jpg")
 NOR_IMG = environ.get('NOR_IMG', "https://graph.org/file/73952250e68930da6ce9d-99235003f76110801b.jpg")
 SET_IMG = environ.get('SET_IMG', "https://envs.sh/RCE.jpg") 
 
