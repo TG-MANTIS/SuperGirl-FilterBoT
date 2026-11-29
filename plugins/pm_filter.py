@@ -850,7 +850,7 @@ async def cb_handler(client: Client, query: CallbackQuery):
         user_name = user.first_name if user else "User"
         
         try:
-            thank_text = f"<b>❖ Thank you for joining our update channel, {user_mention}!\n\n👇 Here is your requested file:</b>"
+            thank_text = f"<b>❖ Thank you for joining our update channel, {user_mention}!\n\n⇊ Here is your requested file:</b>"
             await client.send_message(
                 chat_id=query.from_user.id,
                 text=thank_text,
@@ -1256,11 +1256,11 @@ async def auto_filter(client: Client, msg, spoll=False):
 
         try:
             notify_text = (
-                f"<b>========{{{user_mention}}}===========\n\n"
-                f"𝖸𝗈𝗎𝗋 𝖱𝖾𝗊𝗎𝖾𝗌ᴛ <u>[{movie_title}]</u> 𝖧𝖺𝗌 𝖡𝖾𝖾𝗇 𝖣𝖾𝗅𝖾𝗍𝖾𝖽 🗑 \n"
-                f"(𝖣𝗎𝖾 𝖳𝗈 𝖠𝗏𝗈𝗂𝖽 𝖢𝗈𝗉𝗒𝗋𝗂𝗀𝗁𝗍𝗌 𝖨𝗌𝗌𝗎𝖾😌)\n"
+                f"<b>➲ Hello {{{user_mention}}}\n\n"
+                f"●Your Request<u>[{movie_title}]</u> Has Been Deleted🗑 \n"
+                f"●(Due to Avoid Copyrights Issue ❖)\n"
                 f"==============================\n"
-                f"𝖨𝖥 𝖸𝖮𝖴 𝖶𝖠𝖭𝖳 𝖳𝖧𝖠𝖳 𝖥𝖨𝖱𝖤, 𝖱𝖤𝗤𝖴𝖤𝖲𝖳 𝖠𝖦𝖠𝖨𝗭\n"
+                f"𝖨𝖥 𝖸𝖮𝖴 𝖶𝖠𝖭𝖳 𝖳𝖧𝖠𝖳 𝖥𝖨𝖱𝖤, 𝖱𝖤Q𝖴𝖤𝖲𝖳 𝖠𝖦𝖠𝖨Z\n"
                 f"==============================</b>"
             )
             
