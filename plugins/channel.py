@@ -1,6 +1,6 @@
 """
 Core Channel Media Indexing Module
-Automatically captures incoming documents, videos, and audio files from 
+Automatically captures incoming documents, videos, and audio files from
 configured source channels and securely indexes them into the database.
 """
 
@@ -16,7 +16,21 @@ logger = logging.getLogger(__name__)
 MEDIA_TYPES_FILTER = filters.document | filters.video | filters.audio
 
 
-@Client.on_message(filters.chat(CHANNELS) & MEDIA_TYPES_FILTER)
+def _normalize_channels(raw_channels):
+    """Normalizes CHANNELS config into a list of valid chat IDs or usernames."""
+    if not raw_channels:
+        return []
+    if isinstance(raw_channels, (int, str)):
+        return [raw_channels]
+    if isinstance(raw_channels, (list, tuple, set)):
+        return list(raw_channels)
+    return []
+
+
+TARGET_CHANNELS = _normalize_channels(CHANNELS)
+
+
+@Client.on_message(filters.chat(TARGET_CHANNELS) & MEDIA_TYPES_FILTER)
 async def incoming_channel_media_handler(client: Client, message: Message):
     """
     Listens to designated source channels, extracts media payloads,
@@ -25,7 +39,7 @@ async def incoming_channel_media_handler(client: Client, message: Message):
     target_media = None
     detected_media_type = None
 
-    # Iterate through supported media types to extract the active object
+    # Extract supported media object in priority order
     for media_category in ("document", "video", "audio"):
         media_object = getattr(message, media_category, None)
         if media_object is not None:
@@ -37,13 +51,23 @@ async def incoming_channel_media_handler(client: Client, message: Message):
         return
 
     try:
-        # Attach required attributes for database storage mapping
-        target_media.file_type = detected_media_type
-        target_media.caption = message.caption
+        # Attach type and caption metadata expected by save_file
+        try:
+            target_media.file_type = detected_media_type
+            target_media.caption = message.caption
+        except Exception as attr_err:
+            logger.warning(f"Could not set extra attributes directly on media object: {attr_err}")
 
-        # Save/Index the media file into the filter database
-        await save_file(target_media)
-        logger.debug(f"Successfully indexed {detected_media_type} from channel ID: {message.chat.id}")
+        saved, status_code = await save_file(target_media)
+        if saved:
+            logger.info(f"Indexed {detected_media_type} from channel {message.chat.id} (msg_id={message.id})")
+        elif status_code == 0:
+            logger.debug(f"Duplicate media skipped from channel {message.chat.id} (msg_id={message.id})")
+        else:
+            logger.warning(f"File not saved from channel {message.chat.id} (status_code={status_code})")
 
     except Exception as err:
-        logger.error(f"Failed to index incoming media file from channel {message.chat.id}: {err}", exc_info=True)
+        logger.error(
+            f"Failed to index incoming media file from channel {message.chat.id}: {err}",
+            exc_info=True,
+        )
