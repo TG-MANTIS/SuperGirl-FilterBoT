@@ -8,23 +8,33 @@ import os
 import logging
 import random
 import asyncio
+import re
+import json
+import base64
 from Script import script
 from pyrogram import Client, filters, enums
 from pyrogram.errors import ChatAdminRequired, FloodWait, MessageNotModified
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from database.ia_filterdb import get_search_results, get_file_details, unpack_new_file_id
+from database.ia_filterdb import Media, get_search_results, get_file_details, unpack_new_file_id
 from database.users_chats_db import db
 from info import CHANNELS, ADMINS, AUTH_CHANNEL, LOG_CHANNEL, PICS, SET_IMG, BATCH_FILE_CAPTION, CUSTOM_FILE_CAPTION, PROTECT_CONTENT, FORCE_IMG
 from utils import get_settings, get_size, is_subscribed, save_group_settings, temp
 from database.connections_mdb import active_connection
 from plugins.pm_filter import auto_filter
-import re
-import json
-import base64
 
 logger = logging.getLogger(__name__)
 
 BATCH_FILES = {}
+
+
+def _flood_wait_seconds(exc: Exception, default: int = 5) -> int:
+    val = getattr(exc, "value", None)
+    if val is None:
+        val = getattr(exc, "x", default)
+    try:
+        return max(1, int(val))
+    except Exception:
+        return default
 
 
 async def _resolve_bot_username(client: Client) -> str:
@@ -102,27 +112,27 @@ async def start_handler(client: Client, message):
                 InlineKeyboardButton('ᚐMain Groupᚐ', url='https://t.me/Mallu_Movie_Hub_Group')
             ],
             [
-               InlineKeyboardButton('✘ Close the mean', callback_data='close_data')
+                InlineKeyboardButton('✘ Close the mean', callback_data='close_data')
             ]
         ]
         reply_markup = InlineKeyboardMarkup(buttons)
         await message.reply(
             script.START_TXT_GROUP.format(
-                message.from_user.mention if message.from_user else message.chat.title, 
-                bot_username, 
+                message.from_user.mention if message.from_user else message.chat.title,
+                bot_username,
                 temp.B_NAME
-            ), 
+            ),
             reply_markup=reply_markup
         )
-        await asyncio.sleep(2) 
+        await asyncio.sleep(2)
         if not await db.get_chat(message.chat.id):
             total = await client.get_chat_members_count(message.chat.id)
             try:
-                await client.send_message(LOG_CHANNEL, script.LOG_TEXT_G.format(message.chat.title, message.chat.id, total, "Unknown"))       
+                await client.send_message(LOG_CHANNEL, script.LOG_TEXT_G.format(message.chat.title, message.chat.id, total, "Unknown"))
             except Exception as err:
                 logger.error(f"Group Log Error: {err}")
             await db.add_chat(message.chat.id, message.chat.title)
-        return 
+        return
 
     # Private User Registration Check
     if message.from_user and not await db.is_user_exist(message.from_user.id):
@@ -148,7 +158,7 @@ async def start_handler(client: Client, message):
             ]
         ]
         reply_markup = InlineKeyboardMarkup(buttons)
-        
+
         if start_pic_enabled:
             await message.reply_photo(
                 photo=random.choice(PICS),
@@ -174,17 +184,17 @@ async def start_handler(client: Client, message):
         except ChatAdminRequired:
             logger.error("Make sure bot is admin in the ForceSub channel!")
             return
-            
+
         btn = [[InlineKeyboardButton("✇ Join Channel ✇", url=invite_link.invite_link)]]
 
         if data != "subscribe":
             try:
                 kk, file_id = data.split("_", 1)
-                pre = 'checksubp' if kk == 'filep' else 'checksub' 
+                pre = 'checksubp' if kk == 'filep' else 'checksub'
                 btn.append([InlineKeyboardButton("↺ Try Again ↺", callback_data=f"{pre}#{file_id}")])
             except (IndexError, ValueError):
                 btn.append([InlineKeyboardButton("↺ Try Again ↺", url=f"https://t.me/{bot_username}?start={data}")])
-                
+
         await client.send_photo(
             chat_id=message.from_user.id,
             photo=FORCE_IMG,
@@ -209,7 +219,7 @@ async def start_handler(client: Client, message):
             ]
         ]
         reply_markup = InlineKeyboardMarkup(buttons)
-        
+
         if start_pic_enabled:
             await message.reply_photo(
                 photo=random.choice(PICS),
@@ -224,7 +234,7 @@ async def start_handler(client: Client, message):
                 parse_mode=enums.ParseMode.HTML
             )
         return
-    
+
     # Handle Private Settings Panel Redirect from Group
     if data.startswith("settings_"):
         grp_id = int(data.split("_")[1])
@@ -304,7 +314,7 @@ async def start_handler(client: Client, message):
         msgs = BATCH_FILES.get(batch_file_id)
         if not msgs:
             file = await client.download_media(batch_file_id)
-            try: 
+            try:
                 with open(file, 'r', encoding='utf-8') as file_data:
                     msgs = json.loads(file_data.read())
             except Exception:
@@ -312,7 +322,7 @@ async def start_handler(client: Client, message):
                 return await client.send_message(LOG_CHANNEL, "⚠️ UNABLE TO OPEN BATCH FILE.")
             os.remove(file)
             BATCH_FILES[batch_file_id] = msgs
-            
+
         for msg in msgs:
             title = msg.get("title")
             size = get_size(int(msg.get("size", 0)))
@@ -326,7 +336,7 @@ async def start_handler(client: Client, message):
                     parse_mode=enums.ParseMode.HTML
                 )
             except FloodWait as e:
-                await asyncio.sleep(e.x)
+                await asyncio.sleep(_flood_wait_seconds(e))
                 await client.send_cached_media(
                     chat_id=message.from_user.id,
                     file_id=msg.get("file_id"),
@@ -337,7 +347,7 @@ async def start_handler(client: Client, message):
             except Exception as err:
                 logger.warning(err, exc_info=True)
                 continue
-            await asyncio.sleep(1) 
+            await asyncio.sleep(1)
         await sts.delete()
         return
 
@@ -350,7 +360,7 @@ async def start_handler(client: Client, message):
         except Exception:
             f_msg_id, l_msg_id, f_chat_id = decoded.split("_", 2)
             protect = "/pbatch" if PROTECT_CONTENT else "batch"
-        
+
         async for msg in client.iter_messages(int(f_chat_id), int(l_msg_id), int(f_msg_id)):
             if msg.media:
                 media = getattr(msg, msg.media.value)
@@ -361,7 +371,7 @@ async def start_handler(client: Client, message):
                 try:
                     await msg.copy(message.chat.id, caption=f_caption, protect_content=True if protect == "/pbatch" else False, parse_mode=enums.ParseMode.HTML)
                 except FloodWait as e:
-                    await asyncio.sleep(e.x)
+                    await asyncio.sleep(_flood_wait_seconds(e))
                     await msg.copy(message.chat.id, caption=f_caption, protect_content=True if protect == "/pbatch" else False, parse_mode=enums.ParseMode.HTML)
                 except Exception as err:
                     logger.exception(err)
@@ -372,12 +382,12 @@ async def start_handler(client: Client, message):
                 try:
                     await msg.copy(message.chat.id, protect_content=True if protect == "/pbatch" else False)
                 except FloodWait as e:
-                    await asyncio.sleep(e.x)
+                    await asyncio.sleep(_flood_wait_seconds(e))
                     await msg.copy(message.chat.id, protect_content=True if protect == "/pbatch" else False)
                 except Exception as err:
                     logger.exception(err)
                     continue
-            await asyncio.sleep(1) 
+            await asyncio.sleep(1)
         return await sts.delete()
 
     # Single File Delivery (handles `file_<id>` and `filep_<id>`)
@@ -397,7 +407,6 @@ async def start_handler(client: Client, message):
         files_ = None
 
     if not files_:
-        # Direct cached media fallback with full caption & buttons
         try:
             msg = await client.send_cached_media(
                 chat_id=message.from_user.id,
@@ -406,7 +415,6 @@ async def start_handler(client: Client, message):
             )
             title = None
             size_str = None
-            orig_cap = None
             if getattr(msg, "media", None):
                 media_obj = getattr(msg, msg.media.value, None)
                 if media_obj:
@@ -426,7 +434,6 @@ async def start_handler(client: Client, message):
         except Exception as direct_err:
             logger.warning(f"Direct cached media fallback failed for '{file_id}': {direct_err}")
 
-        # Base64 encoded payload fallback
         try:
             padded = data + "=" * (-len(data) % 4)
             decoded_bytes = base64.urlsafe_b64decode(padded.encode("ascii"))
@@ -458,7 +465,7 @@ async def start_handler(client: Client, message):
 
         logger.error(f"No file found for payload '{data}'")
         return await message.reply('❌ No such file exists!')
-    
+
     files = files_[0]
     title = getattr(files, "file_name", None)
     size_str = get_size(getattr(files, "file_size", 0))
@@ -525,7 +532,7 @@ async def clone_bot_start_callback_impl(client, query):
 @Client.on_message(filters.command('assign_db') & filters.user(ADMINS))
 async def assign_database_handler(client: Client, message):
     """
-    Manually assigns a specific paid database slot (1-10) to a user's clone bot 
+    Manually assigns a specific paid database slot (1-10) to a user's clone bot
     using User ID or Bot Username.
     """
     if len(message.command) < 3:
@@ -535,7 +542,7 @@ async def assign_database_handler(client: Client, message):
             "<b>Example:</b> <code>/assign_db 1 MyMovieBot</code> (or User ID <code>123456789</code>)",
             parse_mode=enums.ParseMode.HTML
         )
-    
+
     try:
         db_slot_num = int(message.command[1])
         if not (1 <= db_slot_num <= 10):
@@ -544,10 +551,10 @@ async def assign_database_handler(client: Client, message):
         return await message.reply("⚠️ Invalid DB Number! Please provide a valid number (1-10).")
 
     identifier = message.command[2].strip()
-    
+
     target_user_id = None
     target_username = None
-    
+
     if identifier.isdigit():
         target_user_id = int(identifier)
     else:
@@ -557,12 +564,12 @@ async def assign_database_handler(client: Client, message):
         PAID_DB_1, PAID_DB_2, PAID_DB_3, PAID_DB_4, PAID_DB_5,
         PAID_DB_6, PAID_DB_7, PAID_DB_8, PAID_DB_9, PAID_DB_10
     )
-    
+
     paid_pool = {
-        1: ("PAID_DB_1", PAID_DB_1), 2: ("PAID_DB_2", PAID_DB_2), 
-        3: ("PAID_DB_3", PAID_DB_3), 4: ("PAID_DB_4", PAID_DB_4), 
-        5: ("PAID_DB_5", PAID_DB_5), 6: ("PAID_DB_6", PAID_DB_6), 
-        7: ("PAID_DB_7", PAID_DB_7), 8: ("PAID_DB_8", PAID_DB_8), 
+        1: ("PAID_DB_1", PAID_DB_1), 2: ("PAID_DB_2", PAID_DB_2),
+        3: ("PAID_DB_3", PAID_DB_3), 4: ("PAID_DB_4", PAID_DB_4),
+        5: ("PAID_DB_5", PAID_DB_5), 6: ("PAID_DB_6", PAID_DB_6),
+        7: ("PAID_DB_7", PAID_DB_7), 8: ("PAID_DB_8", PAID_DB_8),
         9: ("PAID_DB_9", PAID_DB_9), 10: ("PAID_DB_10", PAID_DB_10)
     }
 
@@ -571,11 +578,11 @@ async def assign_database_handler(client: Client, message):
         return await message.reply(f"❌ Paid Database {db_slot_num} URI is not configured in environment variables!")
 
     from database.ia_filterdb import db as main_db
-    if not main_db:
+    if main_db is None:
         return await message.reply("❌ Main database connection error! Cannot proceed with assignment.")
 
     mapping_col = main_db["user_db_mappings"]
-    
+
     slot_existing = await mapping_col.find_one({"slot_name": slot_name})
     if slot_existing:
         return await message.reply(
@@ -589,7 +596,7 @@ async def assign_database_handler(client: Client, message):
         query_filter["$or"].append({"user_id": target_user_id})
     if target_username:
         query_filter["$or"].append({"username": target_username})
-        
+
     user_existing = await mapping_col.find_one(query_filter) if query_filter["$or"] else None
     if user_existing:
         return await message.reply(
@@ -610,7 +617,7 @@ async def assign_database_handler(client: Client, message):
             }},
             upsert=True
         )
-        
+
         await message.reply(
             f"<b>✅ Successfully Assigned Database!</b>\n\n"
             f"🎯 <b>Target:</b> <code>{identifier}</code>\n"
@@ -630,7 +637,7 @@ async def assign_database_handler(client: Client, message):
                     f"🚀 Your bot has been successfully connected to your exclusive storage database.\n"
                     f"📊 You can now use the /status command here to check your database storage and file counts!"
                 )
-                
+
                 close_keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("✘ Close", callback_data="close_data")]])
                 await clone_bot_client.send_message(
                     chat_id=target_key,
@@ -657,8 +664,8 @@ async def channel_info_handler(client: Client, message):
     """
     if isinstance(CHANNELS, (int, str)):
         channels = [CHANNELS]
-    elif isinstance(CHANNELS, list):
-        channels = CHANNELS
+    elif isinstance(CHANNELS, (list, tuple, set)):
+        channels = list(CHANNELS)
     else:
         raise ValueError("Unexpected type of CHANNELS configuration.")
 
@@ -706,6 +713,9 @@ async def delete_file_handler(client: Client, message):
     """
     Deletes a specific media file from the database in response to a replied message.
     """
+    if Media is None:
+        return await message.reply("❌ Database Media model is not initialized!", quote=True)
+
     reply = message.reply_to_message
     if reply and reply.media:
         status_msg = await message.reply("⏳ Processing deletion...", quote=True)
@@ -718,7 +728,7 @@ async def delete_file_handler(client: Client, message):
             break
     else:
         return await status_msg.edit("❌ This is not a supported file format!")
-    
+
     file_id, _ = unpack_new_file_id(media.file_id)
 
     result = await Media.collection.delete_one({'_id': file_id})
@@ -764,11 +774,14 @@ async def delete_all_index_handler(client: Client, message):
         parse_mode=enums.ParseMode.HTML
     )
 
+
 @Client.on_callback_query(filters.regex(r'^autofilter_delete'))
 async def delete_all_index_confirm_handler(client: Client, query):
     """
     Executes dropping of the media collection after confirmation.
     """
+    if Media is None:
+        return await query.answer("Database Media model is not initialized!", show_alert=True)
     await Media.collection.drop()
     await query.answer('All indexed files have been successfully cleared!', show_alert=True)
     await query.message.edit('✅ Successfully deleted all indexed files from database.')
@@ -786,7 +799,7 @@ async def settings_handler(client: Client, message):
     userid = message.from_user.id if message.from_user else None
     if not userid:
         return
-    
+
     chat_type = message.chat.type
 
     if chat_type in [enums.ChatType.GROUP, enums.ChatType.SUPERGROUP]:
@@ -827,7 +840,7 @@ async def settings_handler(client: Client, message):
                 InlineKeyboardButton("✗ Close Msg ✗", callback_data="close_data")
             ]
         ])
-        
+
         await message.reply_text(
             "<b>⚙️ Bot Settings Panel</b>\n\nChoose how you want to manage your settings:",
             reply_markup=buttons,
@@ -905,7 +918,7 @@ async def set_group_menu_callback_handler(client: Client, query):
     data_parts = query.data.split("#")
     grp_id_raw = data_parts[1]
     page = int(data_parts[2]) if len(data_parts) > 2 else 1
-    
+
     user_id = query.from_user.id
     try:
         grp_id = int(grp_id_raw)
@@ -1114,7 +1127,7 @@ async def save_template_handler(client: Client, message):
     userid = message.from_user.id if message.from_user else None
     if not userid:
         return await message.reply("⚠️ Anonymous admins cannot use this command directly. Use /connect in PM.")
-        
+
     chat_type = message.chat.type
 
     if chat_type == enums.ChatType.PRIVATE:
@@ -1141,7 +1154,7 @@ async def save_template_handler(client: Client, message):
 
     if len(message.command) < 2:
         return await sts.edit("❌ No template text provided!\n📌 <i>Usage:</i> <code>/set_template Your custom template text here</code>", parse_mode=enums.ParseMode.HTML)
-        
+
     template = message.text.split(" ", 1)[1]
     await save_group_settings(grp_id, 'template', template)
     await sts.edit(f"✅ Successfully updated IMDB template for <b>{title}</b>:\n\n<code>{template}</code>", parse_mode=enums.ParseMode.HTML)
