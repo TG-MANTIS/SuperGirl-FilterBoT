@@ -25,7 +25,7 @@ logging.getLogger().setLevel(logging.INFO)
 logging.getLogger("pyrogram").setLevel(logging.ERROR)
 logging.getLogger("imdbpy").setLevel(logging.ERROR)
 
-PORT = int(os.environ.get("PORT", 8080))
+PORT = int(os.environ.get("PORT", 10000))
 
 
 class Bot(Client):
@@ -43,6 +43,7 @@ class Bot(Client):
             plugins={"root": "plugins"},
             sleep_threshold=5,
         )
+        self._web_runner: Optional[web.AppRunner] = None
 
     async def start(self):
         """
@@ -52,38 +53,46 @@ class Bot(Client):
         b_users, b_chats = await db.get_banned()
         temp.BANNED_USERS = b_users
         temp.BANNED_CHATS = b_chats
-        
+
         await super().start()
-        
+
         # Ensure indexes for main media classes safely
         for MediaModel in main_media_classes:
             try:
                 await MediaModel.ensure_indexes()
             except Exception:
                 pass
-        
+
         me = await self.get_me()
         temp.ME = me.id
         temp.U_NAME = me.username
         temp.B_NAME = me.first_name
         self.username = '@' + me.username
-        
-        # Start aiohttp web server securely with await
-        app = web.AppRunner(await web_server())
-        await app.setup()
-        bind_address = "0.0.0.0"
-        await web.TCPSite(app, bind_address, PORT).start()
-        
+
+        # Start aiohttp web server securely
+        runner = web.AppRunner(await web_server())
+        await runner.setup()
+        site = web.TCPSite(runner, "0.0.0.0", PORT)
+        await site.start()
+        self._web_runner = runner
+
         logging.info(f"{me.first_name} with Pyrogram v{__version__} (Layer {layer}) started successfully on @{me.username}.")
         logging.info(LOG_STR)
 
     async def stop(self, *args):
         """
-        Executes shutdown routines.
+        Executes shutdown routines cleanly.
         """
+        if self._web_runner is not None:
+            try:
+                await self._web_runner.cleanup()
+            except Exception:
+                pass
+            self._web_runner = None
+
         await super().stop()
         logging.info("Bot stopped successfully. Goodbye!")
-    
+
     async def iter_messages(
         self,
         chat_id: Union[int, str],
