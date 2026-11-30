@@ -140,16 +140,23 @@ async def index_callback_handler(client: Client, query):
     await index_files_to_db(int(last_msg_id_str), resolved_chat_target, status_message, client)
 
 
-@Client.on_message(filters.private & filters.incoming)
+@Client.on_message(filters.private & filters.incoming, group=-1)
 async def request_index_handler(client: Client, message):
     """Receive channel/group links or forwarded channel messages and initiate an index request."""
+    sender_id = message.from_user.id if message.from_user else None
+    # Log every incoming PM message before filtering so we can trace forwarded media
+    logger.info(
+        f"PM message arrived in index.py: user={sender_id}, text={bool(message.text)}, "
+        f"fwd_from_chat={getattr(message, 'forward_from_chat', None)}, "
+        f"fwd_origin={getattr(message, 'forward_origin', None)}"
+    )
+
     is_link = bool(message.text and LINK_REGEX.match(message.text.strip()))
     is_fwd = _has_forward_metadata(message)
 
     if not (is_link or is_fwd):
         return
 
-    sender_id = message.from_user.id if message.from_user else None
     logger.info(
         f"Index handler triggered in PM by user={sender_id} (is_link={is_link}, is_fwd={is_fwd})"
     )
