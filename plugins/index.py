@@ -22,6 +22,8 @@ from utils import temp
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
+logger.info("plugins.index module loaded successfully.")
+
 lock = asyncio.Lock()
 
 LINK_REGEX = re.compile(
@@ -30,6 +32,7 @@ LINK_REGEX = re.compile(
 
 
 def _is_admin(user_id: int | None) -> bool:
+    """Check if a Telegram user ID is authorized as an admin."""
     if not user_id:
         return False
     if isinstance(ADMINS, (list, tuple, set)):
@@ -37,10 +40,18 @@ def _is_admin(user_id: int | None) -> bool:
     return user_id == ADMINS
 
 
+def _has_forward_metadata(message) -> bool:
+    """Return True if the message carries any forwarding attribute across Pyrogram v2 fields."""
+    return any(
+        getattr(message, attr, None) is not None
+        for attr in ("forward_from", "forward_from_chat", "forward_origin", "forward_sender_name")
+    )
+
+
 def _extract_forward_source(message):
     """
-    Extracts (chat_id_or_username, message_id, username) from forward_from_chat
-    or Pyrogram v2 forward_origin if present.
+    Extract (chat_id_or_username, message_id, username) from forward_from_chat
+    or Pyrogram v2 forward_origin when available.
     """
     fwd_chat = getattr(message, "forward_from_chat", None)
     if fwd_chat and getattr(fwd_chat, "type", None) == enums.ChatType.CHANNEL:
@@ -63,9 +74,7 @@ def _extract_forward_source(message):
 
 @Client.on_callback_query(filters.regex(r"^index"))
 async def index_callback_handler(client: Client, query):
-    """
-    Handles callback queries for accepting, rejecting, or cancelling indexing tasks.
-    """
+    """Handle callback queries for accepting, rejecting, or cancelling indexing tasks."""
     if query.data.startswith("index_cancel"):
         temp.CANCEL = True
         return await query.answer("⚠️ Indexing process cancelled by admin.", show_alert=True)
@@ -131,26 +140,26 @@ async def index_callback_handler(client: Client, query):
     await index_files_to_db(int(last_msg_id_str), resolved_chat_target, status_message, client)
 
 
-@Client.on_message(
-    (filters.forwarded | (filters.text & filters.regex(LINK_REGEX)))
-    & filters.private
-    & filters.incoming
-)
+@Client.on_message(filters.private & filters.incoming)
 async def request_index_handler(client: Client, message):
-    """
-    Receives channel/group links or forwarded channel messages and initiates an index request.
-    """
+    """Receive channel/group links or forwarded channel messages and initiate an index request."""
+    is_link = bool(message.text and LINK_REGEX.match(message.text.strip()))
+    is_fwd = _has_forward_metadata(message)
+
+    if not (is_link or is_fwd):
+        return
+
+    sender_id = message.from_user.id if message.from_user else None
+    logger.info(
+        f"Index handler triggered in PM by user={sender_id} (is_link={is_link}, is_fwd={is_fwd})"
+    )
+
     chat_id = None
     last_msg_id = None
     fwd_username = None
 
-    if message.text:
+    if is_link:
         match = LINK_REGEX.match(message.text.strip())
-        if not match:
-            return await message.reply(
-                "❌ <b>Invalid link specified! Please send a valid Telegram message link.</b>",
-                parse_mode=enums.ParseMode.HTML,
-            )
         raw_chat = match.group(4)
         last_msg_id = int(match.group(5))
         if raw_chat.isdigit():
@@ -198,8 +207,6 @@ async def request_index_handler(client: Client, message):
             "❌ <b>Target message is empty or inaccessible. Make sure I have proper admin rights.</b>",
             parse_mode=enums.ParseMode.HTML,
         )
-
-    sender_id = message.from_user.id if message.from_user else None
 
     if _is_admin(sender_id):
         action_buttons = [
@@ -275,9 +282,7 @@ async def request_index_handler(client: Client, message):
 
 @Client.on_message(filters.command("setskip") & filters.user(ADMINS))
 async def set_skip_number_handler(client: Client, message):
-    """
-    Sets the starting offset (skip number) for file indexing operations.
-    """
+    """Set the starting offset (skip number) for file indexing operations."""
     if " " in message.text:
         _, skip_value = message.text.split(" ", 1)
         try:
@@ -301,9 +306,7 @@ async def set_skip_number_handler(client: Client, message):
 
 
 async def index_files_to_db(lst_msg_id, chat, status_msg, client):
-    """
-    Background worker that iterates through channel messages and indexes media files into the database.
-    """
+    """Iterate through channel messages and index media files into the database."""
     total_files_saved = 0
     duplicate_count = 0
     error_count = 0
