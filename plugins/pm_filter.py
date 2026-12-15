@@ -31,6 +31,62 @@ logger.setLevel(logging.INFO)
 PM_BUTTONS = {}
 BUTTONS = {}
 
+# Season detection pattern for file names (e.g. S01, S02E01, Season 1, Season 02)
+_SEASON_PATTERN = re.compile(r"(?:\bseason\s*0*(\d+)|\bs0*(\d+)(?=e\d+|\b))", re.IGNORECASE)
+
+
+def _extract_season_number(file_name: str):
+    """Returns integer season number from file_name if found, else None."""
+    if not file_name:
+        return None
+    match = _SEASON_PATTERN.search(file_name)
+    if not match:
+        return None
+    num_str = match.group(1) or match.group(2)
+    return int(num_str) if num_str else None
+
+
+def _get_available_seasons(files: list) -> list[int]:
+    """Collects sorted unique season numbers from a list of file objects."""
+    seasons = set()
+    for f in files or []:
+        s_num = _extract_season_number(getattr(f, "file_name", ""))
+        if s_num is not None:
+            seasons.add(s_num)
+    return sorted(seasons)
+
+
+def _build_season_keyboard(req_user_id, key: str, seasons: list[int], search_query: str) -> InlineKeyboardMarkup:
+    """Builds compact season buttons and an option to view all files."""
+    rows = []
+    current_row = []
+
+    for s in seasons[:8]:
+        current_row.append(
+            InlineKeyboardButton(
+                text=f"ꜱᴇᴀꜱᴏɴ {s}",
+                callback_data=f"s_view#{req_user_id}#{key}#{s}"
+            )
+        )
+        if len(current_row) == 2:
+            rows.append(current_row)
+            current_row = []
+
+    if current_row:
+        rows.append(current_row)
+
+    rows.append([
+        InlineKeyboardButton(
+            text="ᴀʟʟ ꜰɪʟᴇꜱ",
+            callback_data=f"s_all#{req_user_id}#{key}#0"
+        ),
+        InlineKeyboardButton(
+            text="Delete 〆",
+            callback_data="close_data"
+        )
+    ])
+    return InlineKeyboardMarkup(rows)
+
 # Spell-check sticker file_id and auto-delete delay (in seconds)
 SPELL_STICKER_ID = "CAACAgUAAxkBAAK0RmiXOmwigy1vyCPW6bVj5Pj_Wm4VAAL9AgAC7mPZVDXgUJOcmcMUNgQ"
 SPELL_AUTO_DELETE_DELAY = 5
@@ -243,6 +299,110 @@ async def next_page_handler(client: Client, query: CallbackQuery):
                 reply_markup=InlineKeyboardMarkup(btn),
                 parse_mode=enums.ParseMode.HTML
             )
+    except MessageNotModified:
+        pass
+    await query.answer()
+
+
+@Client.on_callback_query(filters.regex(r"^s_(view|all)#"))
+async def series_season_callback(client: Client, query: CallbackQuery):
+    """Handles season selection and shows matching files in standard size + name filter buttons."""
+    parts = query.data.split("#", 3)
+    if len(parts) < 4:
+        return await query.answer("Invalid selection.", show_alert=True)
+
+    mode, req_user_id, key, season_str = parts
+    search_query = BUTTONS.get(key)
+    if not search_query:
+        return await query.answer("⊘ Session expired! Please search again.", show_alert=True)
+
+    all_files, _, _ = await get_search_results(search_query.lower(), offset=0, filter=False)
+    if not all_files:
+        return await query.answer("✗ No files found!", show_alert=True)
+
+    if mode == "s_view":
+        target_season = int(season_str)
+        matched_files = [
+            f for f in all_files
+            if _extract_season_number(getattr(f, "file_name", "")) == target_season
+        ]
+        header_label = f"{search_query} — Season {target_season}"
+    else:
+        matched_files = all_files
+        header_label = f"{search_query} — All Files"
+
+    if not matched_files:
+        return await query.answer("✗ No files found for this season!", show_alert=True)
+
+    chat_id = query.message.chat.id
+    if query.message.chat.type == enums.ChatType.PRIVATE:
+        grpid = await active_connection(str(query.from_user.id))
+        settings = await get_settings(int(grpid)) if grpid else await get_settings(chat_id)
+    else:
+        settings = await get_settings(chat_id)
+
+    pre = 'filep' if settings.get('file_secure', False) else 'file'
+
+    if settings.get('button', True):
+        btn = [
+            [
+                InlineKeyboardButton(
+                    text=f"⚡ {get_size(file.file_size)} ◾ {file.file_name}",
+                    callback_data=f'{pre}#{file.file_id}'
+                )
+            ]
+            for file in matched_files[:15]
+        ]
+    else:
+        btn = [
+            [
+                InlineKeyboardButton(
+                    text=f"⚡ {get_size(file.file_size)}",
+                    callback_data=f'{pre}#{file.file_id}'
+                ),
+                InlineKeyboardButton(
+                    text=f"◾ {file.file_name}",
+                    callback_data=f'{pre}#{file.file_id}'
+                )
+            ]
+            for file in matched_files[:15]
+        ]
+
+    btn.insert(0, [
+        InlineKeyboardButton(f'⇊ {header_label} ⇊', 'dupe')
+    ])
+    btn.append([
+        InlineKeyboardButton("⇇ Seasons", callback_data=f"s_back#{req_user_id}#{key}#0"),
+        InlineKeyboardButton("Delete 〆", callback_data="close_data")
+    ])
+
+    try:
+        await query.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(btn))
+    except MessageNotModified:
+        pass
+    await query.answer()
+
+
+@Client.on_callback_query(filters.regex(r"^s_back#"))
+async def series_back_callback(client: Client, query: CallbackQuery):
+    """Returns from season file list back to the season selection buttons."""
+    parts = query.data.split("#", 3)
+    if len(parts) < 3:
+        return await query.answer()
+
+    _, req_user_id, key = parts[0], parts[1], parts[2]
+    search_query = BUTTONS.get(key)
+    if not search_query:
+        return await query.answer("⊘ Session expired! Please search again.", show_alert=True)
+
+    all_files, _, _ = await get_search_results(search_query.lower(), offset=0, filter=False)
+    seasons = _get_available_seasons(all_files)
+    if not seasons:
+        return await query.answer("No seasons found.", show_alert=True)
+
+    markup = _build_season_keyboard(req_user_id, key, seasons, search_query)
+    try:
+        await query.message.edit_reply_markup(reply_markup=markup)
     except MessageNotModified:
         pass
     await query.answer()
@@ -1119,10 +1279,22 @@ async def auto_filter(client: Client, msg, spoll=False):
         message = msg.message.reply_to_message  
         search, files, offset, total_results = spoll
         
+    req = message.from_user.id if message.from_user else 0
+    key = f"{message.chat.id}-{message.id}"
+    BUTTONS[key] = search
+
+    # Check if query is a series without a specific season/episode typed, and has 2+ seasons in results
+    has_explicit_season_or_ep = bool(re.search(r'(s\d+e\d+|season\s*\d+|\bs\d+\b|episode|ep\s*\d+)', search, re.IGNORECASE))
+    seasons = _get_available_seasons(files) if not has_explicit_season_or_ep else []
+    use_season_menu = len(seasons) >= 2
+
     pre = 'filep' if settings.get('file_secure', False) else 'file'
     is_series = bool(re.search(r's\d+e\d+|season|episode|ep\d+|bbhin|bigg boss', search, re.IGNORECASE)) or any(re.search(r's\d+e\d+|season|episode|ep\d+', f.file_name, re.IGNORECASE) for f in files)
     
-    if is_series:
+    if use_season_menu:
+        season_markup = _build_season_keyboard(req, key, seasons, search)
+        btn = season_markup.inline_keyboard
+    elif is_series:
         btn = []
         for file in files:
             f_name = file.file_name
@@ -1139,29 +1311,26 @@ async def auto_filter(client: Client, msg, spoll=False):
                 InlineKeyboardButton(text=f"◾ {file.file_name}", callback_data=f'{pre}#{file.file_id}')
             ] for file in files]   
 
-    req = message.from_user.id if message.from_user else 0
-    key = f"{message.chat.id}-{message.id}"
-    BUTTONS[key] = search
-    
-    btn.insert(0, [
-        InlineKeyboardButton(f'⇊ {search} ⇊', 'dupe')
-    ])
-    btn.insert(1, [
-        InlineKeyboardButton('☊ Language', callback_data=f'lang_menu#{req}#{key}'),
-        InlineKeyboardButton('Quality ⎙', callback_data=f'qual_menu#{req}#{key}')
-    ])
+    if not use_season_menu:
+        btn.insert(0, [
+            InlineKeyboardButton(f'⇊ {search} ⇊', 'dupe')
+        ])
+        btn.insert(1, [
+            InlineKeyboardButton('☊ Language', callback_data=f'lang_menu#{req}#{key}'),
+            InlineKeyboardButton('Quality ⎙', callback_data=f'qual_menu#{req}#{key}')
+        ])
 
-    bot_username = await _get_bot_username(client)
-    if offset != "" and int(total_results) > 10:
-        btn.append([
-            InlineKeyboardButton(text="〆 Delete", callback_data="close_data"),
-            InlineKeyboardButton(text="Next ⇉", callback_data=f"next_{req}_{key}_{offset}")
-        ])
-    else:
-        btn.append([
-            InlineKeyboardButton("ᴥ︎ Bot Pm", url=f"https://t.me/{bot_username}"),
-            InlineKeyboardButton(text="Delete 〆", callback_data="close_data")
-        ])
+        bot_username = await _get_bot_username(client)
+        if offset != "" and int(total_results) > 10:
+            btn.append([
+                InlineKeyboardButton(text="〆 Delete", callback_data="close_data"),
+                InlineKeyboardButton(text="Next ⇉", callback_data=f"next_{req}_{key}_{offset}")
+            ])
+        else:
+            btn.append([
+                InlineKeyboardButton("ᴥ︎ Bot Pm", url=f"https://t.me/{bot_username}"),
+                InlineKeyboardButton(text="Delete 〆", callback_data="close_data")
+            ])
 
     total_pages = math.ceil(int(total_results) / 10) if total_results else 1
 
@@ -1205,7 +1374,7 @@ async def auto_filter(client: Client, msg, spoll=False):
             f"<b>╰◍ Page :</b> 1 / {total_pages}"
             f"\n"
             f"<b>──────────────────</b>\n"
-            f"<b>≡ Powered By : {message.chat.title}</b>"
+            f"<b>{message.chat.title}</b>"
         )
 
     if imdb and imdb.get('poster'):
