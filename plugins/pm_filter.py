@@ -31,8 +31,15 @@ logger.setLevel(logging.INFO)
 PM_BUTTONS = {}
 BUTTONS = {}
 
-# Season detection pattern for file names (e.g. S01, S02E01, Season 1, Season 02)
-_SEASON_PATTERN = re.compile(r"(?:\bseason\s*0*(\d+)|\bs0*(\d+)(?=e\d+|\b))", re.IGNORECASE)
+# Flexible season and series detection patterns
+_SEASON_PATTERN = re.compile(
+    r"(?:season[\s._-]*0*(\d+)|(?<![a-z0-9])s0*(\d+)(?=(?:[\s._-]*e\d+|[\s._-]|$)))",
+    re.IGNORECASE
+)
+_SERIES_HINT_PATTERN = re.compile(
+    r"(?:s\d+\s*e\d+|season\s*\d+|\bs\d+\b|episode|ep\s*\d+|\be\d+\b|web\s*series|series)",
+    re.IGNORECASE
+)
 
 
 def _extract_season_number(file_name: str):
@@ -49,26 +56,36 @@ def _extract_season_number(file_name: str):
 def _get_available_seasons(files: list) -> list[int]:
     """Collects sorted unique season numbers from a list of file objects."""
     seasons = set()
+    has_series_file = False
+
     for f in files or []:
-        s_num = _extract_season_number(getattr(f, "file_name", ""))
+        fname = getattr(f, "file_name", "") or (f.get("file_name", "") if isinstance(f, dict) else "")
+        s_num = _extract_season_number(fname)
         if s_num is not None:
             seasons.add(s_num)
+            has_series_file = True
+        elif _SERIES_HINT_PATTERN.search(fname):
+            has_series_file = True
+
+    if not seasons and has_series_file:
+        seasons.add(1)
+
     return sorted(seasons)
 
 
 def _build_season_keyboard(req_user_id, key: str, seasons: list[int], search_query: str) -> InlineKeyboardMarkup:
-    """Builds compact season buttons and an option to view all files."""
+    """Builds compact Season buttons first; file filter buttons appear after selecting a season."""
     rows = []
     current_row = []
 
     for s in seasons[:8]:
         current_row.append(
             InlineKeyboardButton(
-                text=f"ꜱᴇᴀꜱᴏɴ {s}",
+                text=f"Season {s}",
                 callback_data=f"s_view#{req_user_id}#{key}#{s}"
             )
         )
-        if len(current_row) == 2:
+        if len(current_row) == 3:
             rows.append(current_row)
             current_row = []
 
@@ -76,10 +93,6 @@ def _build_season_keyboard(req_user_id, key: str, seasons: list[int], search_que
         rows.append(current_row)
 
     rows.append([
-        InlineKeyboardButton(
-            text="ᴀʟʟ ꜰɪʟᴇꜱ",
-            callback_data=f"s_all#{req_user_id}#{key}#0"
-        ),
         InlineKeyboardButton(
             text="Delete 〆",
             callback_data="close_data"
@@ -322,10 +335,14 @@ async def series_season_callback(client: Client, query: CallbackQuery):
 
     if mode == "s_view":
         target_season = int(season_str)
-        matched_files = [
-            f for f in all_files
-            if _extract_season_number(getattr(f, "file_name", "")) == target_season
-        ]
+        matched_files = []
+        for f in all_files:
+            fname = getattr(f, "file_name", "") or ""
+            s_num = _extract_season_number(fname)
+            if s_num == target_season:
+                matched_files.append(f)
+            elif target_season == 1 and s_num is None and _SERIES_HINT_PATTERN.search(fname):
+                matched_files.append(f)
         header_label = f"{search_query} — Season {target_season}"
     else:
         matched_files = all_files
@@ -1283,10 +1300,14 @@ async def auto_filter(client: Client, msg, spoll=False):
     key = f"{message.chat.id}-{message.id}"
     BUTTONS[key] = search
 
-    # Check if query is a series without a specific season/episode typed, and has 2+ seasons in results
-    has_explicit_season_or_ep = bool(re.search(r'(s\d+e\d+|season\s*\d+|\bs\d+\b|episode|ep\s*\d+)', search, re.IGNORECASE))
-    seasons = _get_available_seasons(files) if not has_explicit_season_or_ep else []
-    use_season_menu = len(seasons) >= 2
+    # Check if query is a series without a specific season/episode typed, and show Season buttons first
+    has_explicit_season_or_ep = bool(re.search(r'(s\d+\s*e\d+|season\s*\d+|\bs\d+\b|episode|ep\s*\d+)', search, re.IGNORECASE))
+    seasons = []
+    if not has_explicit_season_or_ep:
+        broader_files, _, _ = await get_search_results(search.lower(), offset=0, filter=False)
+        seasons = _get_available_seasons(broader_files or files)
+
+    use_season_menu = len(seasons) >= 1
 
     pre = 'filep' if settings.get('file_secure', False) else 'file'
     is_series = bool(re.search(r's\d+e\d+|season|episode|ep\d+|bbhin|bigg boss', search, re.IGNORECASE)) or any(re.search(r's\d+e\d+|season|episode|ep\d+', f.file_name, re.IGNORECASE) for f in files)
