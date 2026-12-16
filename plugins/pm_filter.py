@@ -9,6 +9,7 @@ import re
 import ast
 import math
 import random
+import time
 from datetime import datetime
 import pytz
 from pyrogram.errors.exceptions.bad_request_400 import MediaEmpty, PhotoInvalidDimensions, WebpageMediaEmpty
@@ -30,6 +31,50 @@ logger.setLevel(logging.INFO)
 
 PM_BUTTONS = {}
 BUTTONS = {}
+SEASON_FILES_CACHE = {}
+
+# In-memory TTL caches to speed up searches, season switching, and settings lookups
+_SEARCH_CACHE = {}
+_SETTINGS_CACHE = {}
+_CACHE_TTL = 180  # 3 minutes
+
+
+def _cache_get(cache_dict: dict, key):
+    item = cache_dict.get(key)
+    if not item:
+        return None
+    value, expires_at = item
+    if time.monotonic() > expires_at:
+        cache_dict.pop(key, None)
+        return None
+    return value
+
+
+def _cache_set(cache_dict: dict, key, value, ttl: int = _CACHE_TTL):
+    cache_dict[key] = (value, time.monotonic() + ttl)
+
+
+async def _get_all_matching_files(query: str) -> list:
+    """Fetches and caches all matching files for a query to ensure complete season lists and fast pagination."""
+    cache_key = f"all::{query.lower().strip()}"
+    cached = _cache_get(_SEARCH_CACHE, cache_key)
+    if cached is not None:
+        return cached
+    files, _, _ = await get_search_results(query.lower().strip(), offset=0, filter=False)
+    files = files or []
+    _cache_set(_SEARCH_CACHE, cache_key, files)
+    return files
+
+
+async def _fast_get_settings(chat_id: int):
+    cached = _cache_get(_SETTINGS_CACHE, chat_id)
+    if cached is not None:
+        return cached
+    s = await get_settings(chat_id)
+    if s is not None:
+        _cache_set(_SETTINGS_CACHE, chat_id, s, ttl=90)
+    return s
+
 
 # Flexible season and series detection patterns
 _SEASON_PATTERN = re.compile(
@@ -73,16 +118,16 @@ def _get_available_seasons(files: list) -> list[int]:
     return sorted(seasons)
 
 
-def _build_season_keyboard(req_user_id, key: str, seasons: list[int], search_query: str) -> InlineKeyboardMarkup:
-    """Builds compact Season buttons first; file filter buttons appear after selecting a season."""
+def _build_season_keyboard(req_user_id, key: str, seasons: list[int]) -> InlineKeyboardMarkup:
+    """Shows ONLY Season buttons in sequential ascending order first."""
     rows = []
     current_row = []
 
-    for s in seasons[:8]:
+    for s in seasons:
         current_row.append(
             InlineKeyboardButton(
                 text=f"Season {s}",
-                callback_data=f"s_view#{req_user_id}#{key}#{s}"
+                callback_data=f"s_view#{req_user_id}#{key}#{s}#0"
             )
         )
         if len(current_row) == 3:
@@ -99,6 +144,80 @@ def _build_season_keyboard(req_user_id, key: str, seasons: list[int], search_que
         )
     ])
     return InlineKeyboardMarkup(rows)
+
+
+def _build_season_files_keyboard(
+    client_username: str,
+    req_user_id: str,
+    key: str,
+    season_num: int,
+    matched_files: list,
+    offset: int,
+    pre: str,
+    single_button: bool = True
+) -> list:
+    """Builds standard file filter buttons + Next/Back pagination for a selected season."""
+    page_size = 10
+    total_files = len(matched_files)
+    page_files = matched_files[offset:offset + page_size]
+
+    btn = []
+    for file in page_files:
+        f_size = get_size(file.file_size)
+        f_name = file.file_name
+        if single_button:
+            btn.append([
+                InlineKeyboardButton(
+                    text=f"⚡ {f_size} ◾ {f_name}",
+                    callback_data=f"{pre}#{file.file_id}"
+                )
+            ])
+        else:
+            btn.append([
+                InlineKeyboardButton(
+                    text=f"⚡ {f_size}",
+                    callback_data=f"{pre}#{file.file_id}"
+                ),
+                InlineKeyboardButton(
+                    text=f"◾ {f_name}",
+                    callback_data=f"{pre}#{file.file_id}"
+                )
+            ])
+
+    btn.insert(0, [
+        InlineKeyboardButton(f"⇊ Season {season_num} ({total_files} Files) ⇊", "dupe")
+    ])
+
+    next_offset = offset + page_size
+    prev_offset = max(0, offset - page_size)
+
+    if offset > 0 and next_offset < total_files:
+        btn.append([
+            InlineKeyboardButton("⇇ Back", callback_data=f"s_view#{req_user_id}#{key}#{season_num}#{prev_offset}"),
+            InlineKeyboardButton("Next ⇉", callback_data=f"s_view#{req_user_id}#{key}#{season_num}#{next_offset}")
+        ])
+    elif next_offset < total_files:
+        btn.append([
+            InlineKeyboardButton("〆 Delete", callback_data="close_data"),
+            InlineKeyboardButton("Next ⇉", callback_data=f"s_view#{req_user_id}#{key}#{season_num}#{next_offset}")
+        ])
+    elif offset > 0:
+        btn.append([
+            InlineKeyboardButton("⇇ Back", callback_data=f"s_view#{req_user_id}#{key}#{season_num}#{prev_offset}"),
+            InlineKeyboardButton("Delete 〆", callback_data="close_data")
+        ])
+    else:
+        btn.append([
+            InlineKeyboardButton("ᴥ︎ Bot Pm", url=f"https://t.me/{client_username}"),
+            InlineKeyboardButton("Delete 〆", callback_data="close_data")
+        ])
+
+    btn.append([
+        InlineKeyboardButton("⇇ All Seasons", callback_data=f"s_back#{req_user_id}#{key}#0")
+    ])
+
+    return btn
+
 
 # Spell-check sticker file_id and auto-delete delay (in seconds)
 SPELL_STICKER_ID = "CAACAgUAAxkBAAK0RmiXOmwigy1vyCPW6bVj5Pj_Wm4VAAL9AgAC7mPZVDXgUJOcmcMUNgQ"
@@ -156,10 +275,12 @@ async def pm_text_handler(client: Client, message):
         return  
         
     try:
-        await client.send_message(
-            chat_id=LOG_CHANNEL,
-            text=f"<b>#PM_MSG\n\n★ Name : {user_name}\n\n★ ID : {user_id}\n\n★ Message : {content}</b>"
-        ) 
+        asyncio.create_task(
+            client.send_message(
+                chat_id=LOG_CHANNEL,
+                text=f"<b>#PM_MSG\n\n★ Name : {user_name}\n\n★ ID : {user_id}\n\n★ Message : {content}</b>"
+            )
+        )
     except Exception:
         pass
     
@@ -179,22 +300,21 @@ async def next_page_handler(client: Client, query: CallbackQuery):
     if not search_query:
         return await query.answer("⊘ Session expired! Please submit your search request again.", show_alert=True)
 
-    files, n_offset, total = await get_search_results(search_query, offset=offset, filter=True)
-    try:
-        n_offset = int(n_offset)
-    except ValueError:
-        n_offset = 0
+    all_cached = await _get_all_matching_files(search_query)
+    total = len(all_cached)
+    files = all_cached[offset:offset + 10]
+    n_offset = offset + 10 if (offset + 10) < total else 0
 
     if not files:
-        return
+        return await query.answer("No more files.", show_alert=False)
     
     chat_id = query.message.chat.id
     
     if query.message.chat.type == enums.ChatType.PRIVATE:
         grpid = await active_connection(str(query.from_user.id))
-        settings = await get_settings(int(grpid)) if grpid else await get_settings(chat_id)
+        settings = await _fast_get_settings(int(grpid)) if grpid else await _fast_get_settings(chat_id)
     else:
-        settings = await get_settings(chat_id)
+        settings = await _fast_get_settings(chat_id)
     
     pre = 'filep' if settings.get('file_secure', False) else 'file'
     is_series = bool(re.search(r's\d+e\d+|season|episode|ep\d+|bbhin|bigg boss', search_query, enums.RegExFlag.IGNORECASE if hasattr(enums, 'RegExFlag') else re.IGNORECASE)) or any(re.search(r's\d+e\d+|season|episode|ep\d+', f.file_name, re.IGNORECASE) for f in files)
@@ -317,36 +437,35 @@ async def next_page_handler(client: Client, query: CallbackQuery):
     await query.answer()
 
 
-@Client.on_callback_query(filters.regex(r"^s_(view|all)#"))
+@Client.on_callback_query(filters.regex(r"^s_view#"))
 async def series_season_callback(client: Client, query: CallbackQuery):
-    """Handles season selection and shows matching files in standard size + name filter buttons."""
-    parts = query.data.split("#", 3)
-    if len(parts) < 4:
+    """Handles season selection and Next/Back pagination inside a season."""
+    parts = query.data.split("#")
+    if len(parts) < 5:
         return await query.answer("Invalid selection.", show_alert=True)
 
-    mode, req_user_id, key, season_str = parts
+    _, req_user_id, key, season_str, offset_str = parts[:5]
     search_query = BUTTONS.get(key)
     if not search_query:
         return await query.answer("⊘ Session expired! Please search again.", show_alert=True)
 
-    all_files, _, _ = await get_search_results(search_query.lower(), offset=0, filter=False)
-    if not all_files:
-        return await query.answer("✗ No files found!", show_alert=True)
+    target_season = int(season_str)
+    offset = int(offset_str) if offset_str.isdigit() else 0
 
-    if mode == "s_view":
-        target_season = int(season_str)
+    cache_key = f"{key}#{target_season}"
+    matched_files = SEASON_FILES_CACHE.get(cache_key)
+
+    if matched_files is None:
+        all_files = await _get_all_matching_files(search_query)
         matched_files = []
-        for f in all_files:
+        for f in (all_files or []):
             fname = getattr(f, "file_name", "") or ""
             s_num = _extract_season_number(fname)
             if s_num == target_season:
                 matched_files.append(f)
             elif target_season == 1 and s_num is None and _SERIES_HINT_PATTERN.search(fname):
                 matched_files.append(f)
-        header_label = f"{search_query} — Season {target_season}"
-    else:
-        matched_files = all_files
-        header_label = f"{search_query} — All Files"
+        SEASON_FILES_CACHE[cache_key] = matched_files
 
     if not matched_files:
         return await query.answer("✗ No files found for this season!", show_alert=True)
@@ -354,44 +473,22 @@ async def series_season_callback(client: Client, query: CallbackQuery):
     chat_id = query.message.chat.id
     if query.message.chat.type == enums.ChatType.PRIVATE:
         grpid = await active_connection(str(query.from_user.id))
-        settings = await get_settings(int(grpid)) if grpid else await get_settings(chat_id)
+        settings = await _fast_get_settings(int(grpid)) if grpid else await _fast_get_settings(chat_id)
     else:
-        settings = await get_settings(chat_id)
+        settings = await _fast_get_settings(chat_id)
 
     pre = 'filep' if settings.get('file_secure', False) else 'file'
-
-    if settings.get('button', True):
-        btn = [
-            [
-                InlineKeyboardButton(
-                    text=f"⚡ {get_size(file.file_size)} ◾ {file.file_name}",
-                    callback_data=f'{pre}#{file.file_id}'
-                )
-            ]
-            for file in matched_files[:15]
-        ]
-    else:
-        btn = [
-            [
-                InlineKeyboardButton(
-                    text=f"⚡ {get_size(file.file_size)}",
-                    callback_data=f'{pre}#{file.file_id}'
-                ),
-                InlineKeyboardButton(
-                    text=f"◾ {file.file_name}",
-                    callback_data=f'{pre}#{file.file_id}'
-                )
-            ]
-            for file in matched_files[:15]
-        ]
-
-    btn.insert(0, [
-        InlineKeyboardButton(f'⇊ {header_label} ⇊', 'dupe')
-    ])
-    btn.append([
-        InlineKeyboardButton("⇇ Seasons", callback_data=f"s_back#{req_user_id}#{key}#0"),
-        InlineKeyboardButton("Delete 〆", callback_data="close_data")
-    ])
+    bot_username = await _get_bot_username(client)
+    btn = _build_season_files_keyboard(
+        client_username=bot_username,
+        req_user_id=req_user_id,
+        key=key,
+        season_num=target_season,
+        matched_files=matched_files,
+        offset=offset,
+        pre=pre,
+        single_button=settings.get('button', True)
+    )
 
     try:
         await query.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(btn))
@@ -403,7 +500,7 @@ async def series_season_callback(client: Client, query: CallbackQuery):
 @Client.on_callback_query(filters.regex(r"^s_back#"))
 async def series_back_callback(client: Client, query: CallbackQuery):
     """Returns from season file list back to the season selection buttons."""
-    parts = query.data.split("#", 3)
+    parts = query.data.split("#")
     if len(parts) < 3:
         return await query.answer()
 
@@ -412,12 +509,12 @@ async def series_back_callback(client: Client, query: CallbackQuery):
     if not search_query:
         return await query.answer("⊘ Session expired! Please search again.", show_alert=True)
 
-    all_files, _, _ = await get_search_results(search_query.lower(), offset=0, filter=False)
+    all_files = await _get_all_matching_files(search_query)
     seasons = _get_available_seasons(all_files)
     if not seasons:
         return await query.answer("No seasons found.", show_alert=True)
 
-    markup = _build_season_keyboard(req_user_id, key, seasons, search_query)
+    markup = _build_season_keyboard(req_user_id, key, seasons)
     try:
         await query.message.edit_reply_markup(reply_markup=markup)
     except MessageNotModified:
@@ -487,14 +584,16 @@ async def filter_menu_handler(client: Client, query: CallbackQuery):
         await query.answer()
 
     elif action == "back_main_search":
-        files, _, total_results = await get_search_results(search_query, offset=0, filter=True)
+        all_cached = await _get_all_matching_files(search_query)
+        total_results = len(all_cached)
+        files = all_cached[:10]
         
         chat_id = query.message.chat.id
         if query.message.chat.type == enums.ChatType.PRIVATE:
             grpid = await active_connection(str(query.from_user.id))
-            settings = await get_settings(int(grpid)) if grpid else await get_settings(chat_id)
+            settings = await _fast_get_settings(int(grpid)) if grpid else await _fast_get_settings(chat_id)
         else:
-            settings = await get_settings(chat_id)
+            settings = await _fast_get_settings(chat_id)
 
         pre = 'filep' if settings.get('file_secure', False) else 'file'
         is_series = bool(re.search(r's\d+e\d+|season|episode|ep\d+|bbhin|bigg boss', search_query, re.IGNORECASE)) or any(re.search(r's\d+e\d+|season|episode|ep\d+', f.file_name, re.IGNORECASE) for f in files)
@@ -541,7 +640,7 @@ async def filter_menu_handler(client: Client, query: CallbackQuery):
 
     elif action == "filter_apply":
         target = data[3]
-        all_files, _, _ = await get_search_results(search_query, offset=0, filter=False)
+        all_files = await _get_all_matching_files(search_query)
         filtered_files = []
 
         lang_patterns = {
@@ -586,9 +685,9 @@ async def filter_menu_handler(client: Client, query: CallbackQuery):
         chat_id = query.message.chat.id
         if query.message.chat.type == enums.ChatType.PRIVATE:
             grpid = await active_connection(str(query.from_user.id))
-            settings = await get_settings(int(grpid)) if grpid else await get_settings(chat_id)
+            settings = await _fast_get_settings(int(grpid)) if grpid else await _fast_get_settings(chat_id)
         else:
-            settings = await get_settings(chat_id)
+            settings = await _fast_get_settings(chat_id)
 
         pre = 'filep' if settings.get('file_secure', False) else 'file'
         btn = []
@@ -769,7 +868,7 @@ async def cb_handler(client: Client, query: CallbackQuery):
         except Exception:
             pass
 
-        settings = await get_settings(grp_id)
+        settings = await _fast_get_settings(grp_id)
         chat = await client.get_chat(grp_id)
         title = chat.title
 
@@ -854,8 +953,9 @@ async def cb_handler(client: Client, query: CallbackQuery):
 
         new_status = False if status == "True" else True
         await save_group_settings(grpid, set_type, new_status)
+        _SETTINGS_CACHE.pop(grpid, None)
 
-        settings = await get_settings(grpid)
+        settings = await _fast_get_settings(grpid)
         chat = await client.get_chat(grpid)
         title = chat.title
 
@@ -927,6 +1027,12 @@ async def cb_handler(client: Client, query: CallbackQuery):
         
     elif query.data.startswith("file"):
         ident, file_id = query.data.split("#", 1)
+        # Answer callback right away so the button tap feels instant
+        try:
+            await query.answer('⧉ Sending file...', show_alert=False)
+        except Exception:
+            pass
+
         files_ = await get_file_details(file_id)
         if not files_:
             return await query.answer('∅ No such file exists!', show_alert=True)
@@ -943,9 +1049,9 @@ async def cb_handler(client: Client, query: CallbackQuery):
         
         if query.message.chat.type == enums.ChatType.PRIVATE:
             grpid = await active_connection(str(query.from_user.id))
-            settings = await get_settings(int(grpid)) if grpid else await get_settings(chat_id)
+            settings = await _fast_get_settings(int(grpid)) if grpid else await _fast_get_settings(chat_id)
         else:
-            settings = await get_settings(chat_id)
+            settings = await _fast_get_settings(chat_id)
         
         if CUSTOM_FILE_CAPTION:
             try:
@@ -965,11 +1071,30 @@ async def cb_handler(client: Client, query: CallbackQuery):
         try:
             bot_username = await _get_bot_username(client)
             if settings.get("forcesub", True) and AUTH_CHANNEL and not await is_subscribed(client, query):
-                await query.answer(url=f"https://t.me/{bot_username}?start={ident}_{file_id}")
+                await client.send_message(
+                    chat_id=query.from_user.id,
+                    text=f"<b>∅ Please subscribe to our channel first, then tap the file button again!</b>\nhttps://t.me/{bot_username}?start={ident}_{file_id}"
+                )
                 return
             elif settings.get("botpm", False) and query.message.chat.type != enums.ChatType.PRIVATE:
                 logger.info(f"Redirecting user {query.from_user.id} to PM for payload: {ident}_{file_id}")
-                await query.answer(url=f"https://t.me/{bot_username}?start={ident}_{file_id}")
+                file_keyboard = InlineKeyboardMarkup([
+                    [
+                        InlineKeyboardButton('⌬ Group', url="https://t.me/+iEbhY7mM4oE1OTVl"),
+                        InlineKeyboardButton('Delete 〆', callback_data='close_data')
+                    ],
+                    [
+                        InlineKeyboardButton(text=f'▣ File Size: {size} ▣', callback_data='gxneo')
+                    ]
+                ])
+                await client.send_cached_media(
+                    chat_id=query.from_user.id,
+                    file_id=file_id,
+                    caption=f_caption,
+                    protect_content=True if ident == "filep" else False,
+                    reply_markup=file_keyboard,
+                    parse_mode=enums.ParseMode.HTML
+                )
                 return
             else:
                 file_keyboard = InlineKeyboardMarkup([
@@ -990,24 +1115,24 @@ async def cb_handler(client: Client, query: CallbackQuery):
                     reply_markup=file_keyboard,
                     parse_mode=enums.ParseMode.HTML
                 )
-                await query.answer('⧉ Sending file...', show_alert=False)
         except UserIsBlocked:
-            await query.answer('∅ Please unblock the bot in PM first!', show_alert=True)
+            await client.send_message(chat_id=query.message.chat.id, text="∅ Please unblock the bot in PM first!")
         except PeerIdInvalid:
             bot_username = await _get_bot_username(client)
-            await query.answer(url=f"https://t.me/{bot_username}?start={ident}_{file_id}")
+            await client.send_message(
+                chat_id=query.message.chat.id,
+                text=f"<b>∅ Please start the bot in PM once:</b> https://t.me/{bot_username}?start={ident}_{file_id}"
+            )
         except Exception as err:
             logger.error(f"Error in file callback for {ident}_{file_id}: {err}")
-            bot_username = await _get_bot_username(client)
-            await query.answer(url=f"https://t.me/{bot_username}?start={ident}_{file_id}")
             
     elif query.data.startswith("checksub"):
         chat_id = query.message.chat.id
         if query.message.chat.type == enums.ChatType.PRIVATE:
             grpid = await active_connection(str(query.from_user.id))
-            settings = await get_settings(int(grpid)) if grpid else await get_settings(chat_id)
+            settings = await _fast_get_settings(int(grpid)) if grpid else await _fast_get_settings(chat_id)
         else:
-            settings = await get_settings(chat_id)
+            settings = await _fast_get_settings(chat_id)
             
         if settings.get("forcesub", True) and AUTH_CHANNEL and not await is_subscribed(client, query):
             return await query.answer("∅ Please subscribe to our channel first!", show_alert=True)
@@ -1026,16 +1151,6 @@ async def cb_handler(client: Client, query: CallbackQuery):
         user_mention = user.mention if user else "Friend"
         user_name = user.first_name if user else "User"
         
-        try:
-            thank_text = f"<b>❖ Thank you for joining our update channel, {user_mention}!\n\n⇊ Here is your requested file:</b>"
-            await client.send_message(
-                chat_id=query.from_user.id,
-                text=thank_text,
-                parse_mode=enums.ParseMode.HTML
-            )
-        except Exception:
-            pass
-
         if CUSTOM_FILE_CAPTION:
             try:
                 f_caption = CUSTOM_FILE_CAPTION.format(
@@ -1077,7 +1192,7 @@ async def cb_handler(client: Client, query: CallbackQuery):
         
     elif query.data == "start":
         grpid = await active_connection(str(query.from_user.id))
-        settings = await get_settings(int(grpid)) if grpid else None
+        settings = await _fast_get_settings(int(grpid)) if grpid else None
         start_pic_enabled = settings.get("start_pic", True) if settings else True
         bot_username = await _get_bot_username(client)
 
@@ -1125,7 +1240,7 @@ async def cb_handler(client: Client, query: CallbackQuery):
                 
     elif query.data == "about":
         grpid = await active_connection(str(query.from_user.id))
-        settings = await get_settings(int(grpid)) if grpid else None
+        settings = await _fast_get_settings(int(grpid)) if grpid else None
         start_pic_enabled = settings.get("start_pic", True) if settings else True
 
         buttons = [[
@@ -1199,7 +1314,7 @@ async def cb_handler(client: Client, query: CallbackQuery):
     elif query.data == "rfrsh":
         await query.answer("♽ Refreshing database stats...")
         grpid = await active_connection(str(query.from_user.id))
-        settings = await get_settings(int(grpid)) if grpid else None
+        settings = await _fast_get_settings(int(grpid)) if grpid else None
         start_pic_enabled = settings.get("start_pic", True) if settings else True
 
         buttons = [[
@@ -1253,15 +1368,19 @@ async def auto_filter(client: Client, msg, spoll=False):
             
         if message.chat.type == enums.ChatType.PRIVATE:
             grpid = await active_connection(str(message.from_user.id))
-            settings = await get_settings(int(grpid)) if grpid is not None else await get_settings(chat_id)
+            settings = await _fast_get_settings(int(grpid)) if grpid is not None else await _fast_get_settings(chat_id)
         else:
-            settings = await get_settings(chat_id)
+            settings = await _fast_get_settings(chat_id)
 
         if len(message.text) > 200:
             return
             
         search = message.text.strip()
-        files, offset, total_results = await get_search_results(search.lower(), offset=0, filter=True)
+        all_matched = await _get_all_matching_files(search.lower())
+        total_results = len(all_matched)
+        files = all_matched[:10]
+        offset = "10" if total_results > 10 else ""
+
         if not files:
             if settings.get("spell_check", True):
                 if message.chat.type == enums.ChatType.PRIVATE:
@@ -1290,11 +1409,12 @@ async def auto_filter(client: Client, msg, spoll=False):
                 return
     else:
         chat_id = msg.message.chat.id
-        settings = await get_settings(chat_id) if msg.message.chat.type != enums.ChatType.PRIVATE else (
-            await get_settings(int(grpid)) if (grpid := await active_connection(str(msg.message.from_user.id))) is not None else await get_settings(chat_id)
+        settings = await _fast_get_settings(chat_id) if msg.message.chat.type != enums.ChatType.PRIVATE else (
+            await _fast_get_settings(int(grpid)) if (grpid := await active_connection(str(msg.message.from_user.id))) is not None else await _fast_get_settings(chat_id)
         )
         message = msg.message.reply_to_message  
         search, files, offset, total_results = spoll
+        all_matched = files or []
         
     req = message.from_user.id if message.from_user else 0
     key = f"{message.chat.id}-{message.id}"
@@ -1302,18 +1422,14 @@ async def auto_filter(client: Client, msg, spoll=False):
 
     # Check if query is a series without a specific season/episode typed, and show Season buttons first
     has_explicit_season_or_ep = bool(re.search(r'(s\d+\s*e\d+|season\s*\d+|\bs\d+\b|episode|ep\s*\d+)', search, re.IGNORECASE))
-    seasons = []
-    if not has_explicit_season_or_ep:
-        broader_files, _, _ = await get_search_results(search.lower(), offset=0, filter=False)
-        seasons = _get_available_seasons(broader_files or files)
-
+    seasons = _get_available_seasons(all_matched or files) if not has_explicit_season_or_ep else []
     use_season_menu = len(seasons) >= 1
 
     pre = 'filep' if settings.get('file_secure', False) else 'file'
     is_series = bool(re.search(r's\d+e\d+|season|episode|ep\d+|bbhin|bigg boss', search, re.IGNORECASE)) or any(re.search(r's\d+e\d+|season|episode|ep\d+', f.file_name, re.IGNORECASE) for f in files)
     
     if use_season_menu:
-        season_markup = _build_season_keyboard(req, key, seasons, search)
+        season_markup = _build_season_keyboard(req, key, seasons)
         btn = season_markup.inline_keyboard
     elif is_series:
         btn = []
@@ -1355,7 +1471,13 @@ async def auto_filter(client: Client, msg, spoll=False):
 
     total_pages = math.ceil(int(total_results) / 10) if total_results else 1
 
-    imdb = await get_poster(search, file=(files[0]).file_name) if settings.get("imdb", True) else None
+    imdb = None
+    if settings.get("imdb", True) and not use_season_menu:
+        try:
+            imdb = await asyncio.wait_for(get_poster(search, file=(files[0]).file_name), timeout=2.5)
+        except Exception:
+            imdb = None
+
     if imdb:
         TEMPLATE = settings.get('template', IMDB_TEMPLATE) or IMDB_TEMPLATE
         try:
